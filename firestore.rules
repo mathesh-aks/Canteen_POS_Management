@@ -1,0 +1,118 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && getUserData().role == 'admin') ||
+        ("email" in request.auth.token && request.auth.token.email == "mathesh.aks@gmail.com" && "email_verified" in request.auth.token && request.auth.token.email_verified == true)
+      );
+    }
+
+    function isCashier() {
+      return isAuthenticated() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && getUserData().role == 'cashier';
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.email is string && data.email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$") &&
+             data.role in ['admin', 'cashier', 'customer'] &&
+             data.walletBalance is number && data.walletBalance >= 0 &&
+             data.createdAt is string;
+    }
+
+    function isValidMenuItem(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.category is string && data.category.size() > 0 && data.category.size() < 50 &&
+             data.price is number && data.price >= 0 &&
+             data.stockQuantity is number && data.stockQuantity >= 0 &&
+             data.isAvailable is bool &&
+             data.createdAt is string;
+    }
+
+    function isValidOrder(data) {
+      return data.cashierId is string &&
+             data.items is list && data.items.size() > 0 && data.items.size() < 100 &&
+             data.totalAmount is number && data.totalAmount >= 0 &&
+             data.paymentMethod in ['cash', 'upi', 'wallet'] &&
+             data.status in ['completed', 'cancelled'] &&
+             data.createdAt is string;
+    }
+
+    function isValidInventoryLog(data) {
+      return data.menuItemId is string &&
+             data.change is number &&
+             data.reason is string && data.reason.size() > 0 && data.reason.size() < 200 &&
+             data.createdAt is string;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (isOwner(userId) || isAdmin() || isCashier());
+      
+      // Admin can create any user. Users can create their own profile on signup (default to customer).
+      allow create: if isAuthenticated() && isValidUser(request.resource.data) && (
+        (isOwner(userId) && request.resource.data.role == 'customer' && request.resource.data.walletBalance == 0) ||
+        isAdmin()
+      );
+      
+      allow update: if isAuthenticated() && isValidUser(request.resource.data) && (
+        // User can update their own name/employeeId
+        (isOwner(userId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'employeeId']) && request.resource.data.role == resource.data.role) ||
+        isAdmin() ||
+        // Cashier can update wallet balance
+        (isCashier() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletBalance']))
+      );
+    }
+
+    match /menu_items/{itemId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() && isValidMenuItem(request.resource.data);
+      allow update: if isAuthenticated() && isValidMenuItem(request.resource.data) && (
+        isAdmin() ||
+        // Cashier can only update stock quantity
+        (isCashier() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stockQuantity']))
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow read: if isAuthenticated() && (isAdmin() || isCashier() || (resource.data.userId == request.auth.uid));
+      allow create: if isAuthenticated() && (isAdmin() || isCashier()) && isValidOrder(request.resource.data);
+      allow update: if isAuthenticated() && (isAdmin() || isCashier()) && isValidOrder(request.resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+    }
+
+    match /inventoryLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAuthenticated() && (isAdmin() || isCashier()) && isValidInventoryLog(request.resource.data);
+    }
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "A user of the canteen system (admin, cashier, or customer).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["admin", "cashier", "customer"] },
+        "walletBalance": { "type": "number", "description": "Prepaid wallet balance" },
+        "employeeId": { "type": "string", "description": "Employee or Student ID" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "walletBalance", "createdAt"]
+    },
+    "MenuItem": {
+      "title": "MenuItem",
+      "description": "An item available for purchase in the canteen.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "price": { "type": "number" },
+        "stockQuantity": { "type": "number" },
+        "isAvailable": { "type": "boolean" },
+        "imageUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "price", "stockQuantity", "isAvailable", "createdAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "A completed transaction.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Optional user ID if linked to an account" },
+        "cashierId": { "type": "string", "description": "ID of the cashier who processed the order" },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "menuItemId": { "type": "string" },
+              "name": { "type": "string" },
+              "quantity": { "type": "number" },
+              "price": { "type": "number" }
+            },
+            "required": ["menuItemId", "name", "quantity", "price"]
+          }
+        },
+        "totalAmount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["cash", "upi", "wallet"] },
+        "status": { "type": "string", "enum": ["completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cashierId", "items", "totalAmount", "paymentMethod", "status", "createdAt"]
+    },
+    "InventoryLog": {
+      "title": "InventoryLog",
+      "description": "Log of inventory changes.",
+      "type": "object",
+      "properties": {
+        "menuItemId": { "type": "string" },
+        "change": { "type": "number", "description": "Positive for addition, negative for deduction" },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["menuItemId", "change", "reason", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles and wallet balances."
+    },
+    "/menu_items/{itemId}": {
+      "schema": { "$ref": "#/entities/MenuItem" },
+      "description": "Canteen menu items and current stock."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Order history."
+    },
+    "/inventoryLogs/{logId}": {
+      "schema": { "$ref": "#/entities/InventoryLog" },
+      "description": "Audit trail for inventory changes."
+    }
+  }
+}
